@@ -9,6 +9,10 @@ public enum InputState: Sendable, Hashable {
     case selecting
     case replaceSuggestion
     case unicodeInput(String)
+    /// シフトキーを押して英字入力モードに入った状態
+    /// 日本語入力中にシフト+英字キーを押すと、英字が直接入力される
+    /// macOS標準日本語入力やGoogle日本語入力と同様の挙動
+    case shiftAlphabetInput
 
     // この種のコードは複雑にしかならないので、lintを無効にする
     // swiftlint:disable:next cyclomatic_complexity
@@ -37,6 +41,14 @@ public enum InputState: Sendable, Hashable {
             case .input(let string):
                 switch inputLanguage {
                 case .japanese:
+                    // シフトキーが押されている場合、入力文字が英字かどうか判定する
+                    // 英字であればシフト英字入力モードに遷移する（macOS標準日本語入力と同様の挙動）
+                    if event.modifierFlags.contains(.shift) {
+                        let text = inputPiecesToString(string)
+                        if text.allSatisfy({ $0.isASCII && $0.isLetter }) {
+                            return (.appendAlphabetToMarkedText(text), .transition(.shiftAlphabetInput))
+                        }
+                    }
                     return (.appendPieceToMarkedText(string), .transition(.composing))
                 case .english:
                     // 連結する
@@ -107,6 +119,13 @@ public enum InputState: Sendable, Hashable {
         case .composing:
             switch userAction {
             case .input(let string):
+                // composing中にシフト+英字が入力された場合、現在の入力を確定してシフト英字入力モードに遷移する
+                if inputLanguage == .japanese && event.modifierFlags.contains(.shift) {
+                    let text = inputPiecesToString(string)
+                    if text.allSatisfy({ $0.isASCII && $0.isLetter }) {
+                        return (.commitMarkedTextAndAppendAlphabet(text), .transition(.shiftAlphabetInput))
+                    }
+                }
                 return (.appendPieceToMarkedText(string), .fallthrough)
             case .number(let number):
                 return (.appendPieceToMarkedText([number.inputPiece]), .fallthrough)
@@ -375,6 +394,47 @@ public enum InputState: Sendable, Hashable {
                 return (.cancelUnicodeInput, .transition(.none))
             case .英数, .かな, .tab, .forget, .function, .navigation, .editSegment, .suggest, .transformSelectedText, .deadKey, .startUnicodeInput, .unknown:
                 return (.consume, .fallthrough)
+            }
+        case .shiftAlphabetInput:
+            // シフト英字入力モード:
+            // シフトキーで英字入力を開始した後、シフトを離しても英字入力が継続する
+            // Enter/Space/Escape/かなキー等で確定して通常モードに戻る
+            switch userAction {
+            case .input(let string):
+                let text = inputPiecesToString(string)
+                // 英字のみ受け付ける（記号等が来たら確定して通常入力に戻す）
+                if text.allSatisfy({ $0.isASCII && $0.isLetter }) {
+                    // シフトが押されていれば大文字、そうでなければ小文字
+                    let outputText = event.modifierFlags.contains(.shift) ? text.uppercased() : text.lowercased()
+                    return (.appendAlphabetToMarkedText(outputText), .fallthrough)
+                } else {
+                    // 英字以外の入力が来たら、英字を確定して通常のcomposingモードに遷移する
+                    return (.commitMarkedTextAndAppendPieceToMarkedText(string), .transition(.composing))
+                }
+            case .number:
+                // 数字が入力されたら英字を確定して通常モードに戻す
+                return (.commitShiftAlphabetText, .transition(.none))
+            case .backspace:
+                return (.removeLastMarkedText, .basedOnBackspace(ifIsEmpty: .none, ifIsNotEmpty: .shiftAlphabetInput))
+            case .enter:
+                // 入力した英字を確定する
+                return (.commitShiftAlphabetText, .transition(.none))
+            case .space:
+                // スペースで確定する
+                return (.commitShiftAlphabetText, .transition(.none))
+            case .escape:
+                // エスケープで入力をキャンセルする
+                return (.stopComposition, .transition(.none))
+            case .英数:
+                // 英字を確定して英数モードに切り替える
+                return (.commitMarkedTextAndSelectInputLanguage(.english), .fallthrough)
+            case .かな:
+                // 英字を確定してかなモードに切り替える
+                return (.commitShiftAlphabetText, .transition(.none))
+            case .tab, .forget:
+                return (.consume, .fallthrough)
+            case .navigation, .function, .editSegment, .suggest, .transformSelectedText, .deadKey, .startUnicodeInput, .unknown:
+                return (.fallthrough, .fallthrough)
             }
         }
     }

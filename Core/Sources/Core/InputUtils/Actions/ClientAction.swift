@@ -71,6 +71,14 @@ public enum ClientAction {
     case submitSelectedCandidateAndEnterUnicodeInputMode
 
     case stopComposition
+
+    /// シフト英字入力モード: MarkedTextに英字を追加する
+    /// ローマ字→かな変換を経由せず、直接英字をMarkedTextとして表示する
+    case appendAlphabetToMarkedText(String)
+    /// シフト英字入力モード: MarkedTextの英字を確定してアプリに挿入する
+    case commitShiftAlphabetText
+    /// composing中のMarkedTextを確定し、シフト英字入力モードに遷移して英字を追加する
+    case commitMarkedTextAndAppendAlphabet(String)
 }
 
 public enum ClientActionCallback {

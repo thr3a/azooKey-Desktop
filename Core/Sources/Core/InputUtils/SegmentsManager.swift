@@ -44,6 +44,10 @@ public final class SegmentsManager {
     private var replaceSuggestions: [Candidate] = []
     private var suggestSelectionIndex: Int?
 
+    /// シフト英字入力モード用のバッファ
+    /// ローマ字→かな変換を経由せず、直接英字を保持する
+    private var shiftAlphabetBuffer: String = ""
+
     public struct PredictionCandidate: Sendable {
         public var displayText: String
         public var appendText: String
@@ -172,6 +176,8 @@ public final class SegmentsManager {
         self.composingText.stopComposition()
         self.shouldShowCandidateWindow = false
         self.selectionIndex = nil
+        // シフト英字入力バッファもクリアする
+        self.shiftAlphabetBuffer = ""
     }
 
     @MainActor
@@ -184,6 +190,8 @@ public final class SegmentsManager {
         self.lastOperation = .other
         self.shouldShowCandidateWindow = false
         self.selectionIndex = nil
+        // シフト英字入力バッファもクリアする
+        self.shiftAlphabetBuffer = ""
     }
 
     @MainActor
@@ -463,7 +471,8 @@ public final class SegmentsManager {
 
     public func getCurrentCandidateWindow(inputState: InputState) -> CandidateWindow {
         switch inputState {
-        case .none, .previewing, .replaceSuggestion, .attachDiacritic, .unicodeInput:
+        case .none, .previewing, .replaceSuggestion, .attachDiacritic, .unicodeInput, .shiftAlphabetInput:
+            // シフト英字入力モードでは変換候補ウィンドウは不要
             return .hidden
         case .composing:
             if !self.liveConversionEnabled, let firstCandidate = self.rawCandidates?.mainResults.first {
@@ -586,6 +595,37 @@ public final class SegmentsManager {
         suggestSelectionIndex = nil
     }
 
+    // MARK: - シフト英字入力モード
+
+    /// シフト英字入力バッファに英字を追加する
+    public func appendToShiftAlphabetBuffer(_ text: String) {
+        self.shiftAlphabetBuffer.append(text)
+    }
+
+    /// シフト英字入力バッファの末尾1文字を削除する
+    public func deleteBackwardShiftAlphabetBuffer() {
+        if !self.shiftAlphabetBuffer.isEmpty {
+            self.shiftAlphabetBuffer.removeLast()
+        }
+    }
+
+    /// シフト英字入力バッファの内容を取得して確定する
+    public func commitShiftAlphabetBuffer() -> String {
+        let text = self.shiftAlphabetBuffer
+        self.shiftAlphabetBuffer = ""
+        return text
+    }
+
+    /// シフト英字入力バッファが空かどうか
+    public var isShiftAlphabetBufferEmpty: Bool {
+        self.shiftAlphabetBuffer.isEmpty
+    }
+
+    /// シフト英字入力バッファの内容を取得する（確定せずに）
+    public var shiftAlphabetText: String {
+        self.shiftAlphabetBuffer
+    }
+
     public func requestPredictionCandidates() -> [PredictionCandidate] {
         guard Config.DebugPredictiveTyping().value else {
             return []
@@ -690,6 +730,13 @@ public final class SegmentsManager {
         case .unicodeInput(let codePoint):
             // Unicode入力モード: "U+" + コードポイントを表示
             let displayText = "U+" + codePoint
+            return MarkedText(
+                text: [.init(content: displayText, focus: .none)],
+                selectionRange: NSRange(location: displayText.count, length: 0)
+            )
+        case .shiftAlphabetInput:
+            // シフト英字入力モード: バッファの英字をそのまま表示する
+            let displayText = self.shiftAlphabetBuffer
             return MarkedText(
                 text: [.init(content: displayText, focus: .none)],
                 selectionRange: NSRange(location: displayText.count, length: 0)

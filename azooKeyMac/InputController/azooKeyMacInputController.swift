@@ -156,6 +156,18 @@ class azooKeyMacInputController: IMKInputController, NSMenuItemValidation { // s
             self.inputState = .none
             return
         }
+        // シフト英字入力モードの場合は英字バッファを確定する
+        if case .shiftAlphabetInput = self.inputState {
+            let text = self.segmentsManager.commitShiftAlphabetBuffer()
+            if let client = sender as? IMKTextInput, !text.isEmpty {
+                client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            self.inputState = .none
+            self.refreshMarkedText()
+            self.refreshCandidateWindow()
+            self.refreshPredictionWindow()
+            return
+        }
         if self.segmentsManager.isEmpty {
             return
         }
@@ -366,8 +378,13 @@ class azooKeyMacInputController: IMKInputController, NSMenuItemValidation { // s
         case .submitSelectedCandidate:
             self.submitSelectedCandidate()
         case .removeLastMarkedText:
-            self.segmentsManager.deleteBackwardFromCursorPosition()
-            self.segmentsManager.requestResettingSelection()
+            // シフト英字入力モードの場合は英字バッファから削除する
+            if self.inputState == .shiftAlphabetInput {
+                self.segmentsManager.deleteBackwardShiftAlphabetBuffer()
+            } else {
+                self.segmentsManager.deleteBackwardFromCursorPosition()
+                self.segmentsManager.requestResettingSelection()
+            }
         case .selectPrevCandidate:
             self.segmentsManager.requestSelectingPrevCandidate()
         case .selectNextCandidate:
@@ -463,6 +480,21 @@ class azooKeyMacInputController: IMKInputController, NSMenuItemValidation { // s
                 client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
                 self.segmentsManager.stopComposition()
             }
+        // MARK: - シフト英字入力モード
+        case .appendAlphabetToMarkedText(let text):
+            // シフト英字入力: ローマ字変換を経由せず、英字をバッファに追加する
+            self.segmentsManager.appendToShiftAlphabetBuffer(text)
+        case .commitShiftAlphabetText:
+            // シフト英字入力: バッファの英字を確定してアプリに挿入する
+            let text = self.segmentsManager.commitShiftAlphabetBuffer()
+            if !text.isEmpty {
+                client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+        case .commitMarkedTextAndAppendAlphabet(let alphabetText):
+            // composing中のMarkedTextを確定した後、シフト英字入力モードに遷移する
+            let text = self.segmentsManager.commitMarkedText(inputState: .composing)
+            client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            self.segmentsManager.appendToShiftAlphabetBuffer(alphabetText)
         // MARK: 特殊ケース
         case .consume:
             // 何もせず先に進む
@@ -484,7 +516,13 @@ class azooKeyMacInputController: IMKInputController, NSMenuItemValidation { // s
             }
             self.inputState = inputState
         case .basedOnBackspace(let ifIsEmpty, let ifIsNotEmpty), .basedOnSubmitCandidate(let ifIsEmpty, let ifIsNotEmpty):
-            self.inputState = self.segmentsManager.isEmpty ? ifIsEmpty : ifIsNotEmpty
+            // シフト英字入力モードの場合は英字バッファの空判定を使う
+            let isEmpty = if case .shiftAlphabetInput = self.inputState {
+                self.segmentsManager.isShiftAlphabetBufferEmpty
+            } else {
+                self.segmentsManager.isEmpty
+            }
+            self.inputState = isEmpty ? ifIsEmpty : ifIsNotEmpty
         }
 
         self.refreshMarkedText()
