@@ -18,7 +18,8 @@ public enum InputState: Sendable, Hashable {
         inputLanguage: InputLanguage,
         liveConversionEnabled: Bool,
         enableDebugWindow: Bool,
-        enableSuggestion: Bool
+        enableSuggestion: Bool,
+        temporaryEnglishMode: Bool = false
     ) -> (ClientAction, ClientActionCallback) {
         if event.modifierFlags.contains(.command) {
             return (.fallthrough, .fallthrough)
@@ -39,8 +40,13 @@ public enum InputState: Sendable, Hashable {
                 case .japanese:
                     return (.appendPieceToMarkedText(string), .transition(.composing))
                 case .english:
-                    // 連結する
-                    return (.insertWithoutMarkedText(inputPiecesToString(string)), .fallthrough)
+                    if temporaryEnglishMode {
+                        // シフト押下で入った一時英字モードでは日本語入力と同様にMarkedTextを使って下線を出す
+                        return (.appendPieceToMarkedText(string), .transition(.composing))
+                    } else {
+                        // 通常の英字モードでは直接確定
+                        return (.insertWithoutMarkedText(inputPiecesToString(string)), .fallthrough)
+                    }
                 }
             case .deadKey(let diacritic):
                 if inputLanguage == .english {
@@ -53,14 +59,21 @@ public enum InputState: Sendable, Hashable {
                 case .japanese:
                     return (.appendPieceToMarkedText([number.inputPiece]), .transition(.composing))
                 case .english:
-                    return (.insertWithoutMarkedText(number.inputString), .fallthrough)
+                    if temporaryEnglishMode {
+                        return (.appendPieceToMarkedText([number.inputPiece]), .transition(.composing))
+                    } else {
+                        return (.insertWithoutMarkedText(number.inputString), .fallthrough)
+                    }
                 }
             case .英数:
                 return (.selectInputLanguage(.english), .fallthrough)
             case .かな:
                 return (.selectInputLanguage(.japanese), .fallthrough)
             case .space(let isFullSpace):
-                if inputLanguage != .english && isFullSpace {
+                if inputLanguage == .english && temporaryEnglishMode {
+                    // 一時英字モードではスペースも下線付き入力に含める
+                    return (.appendPieceToMarkedText([.character(" ")]), .transition(.composing))
+                } else if inputLanguage != .english && isFullSpace {
                     return (.insertWithoutMarkedText("　"), .fallthrough)
                 } else {
                     return (.insertWithoutMarkedText(" "), .fallthrough)
@@ -121,7 +134,10 @@ public enum InputState: Sendable, Hashable {
             case .escape:
                 return (.stopComposition, .transition(.none))
             case .space:
-                if liveConversionEnabled {
+                if inputLanguage == .english && temporaryEnglishMode {
+                    // 一時英字モードではスペースをそのまま入力として追加する
+                    return (.appendPieceToMarkedText([.character(" ")]), .fallthrough)
+                } else if liveConversionEnabled {
                     return (.enterCandidateSelectionMode, .transition(.selecting))
                 } else {
                     return (.enterFirstCandidatePreviewMode, .transition(.previewing))
