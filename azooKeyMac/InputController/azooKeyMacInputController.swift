@@ -220,6 +220,27 @@ class azooKeyMacInputController: IMKInputController, NSMenuItemValidation { // s
         return CharacterSet(text.unicodeScalars).isSubset(of: printable)
     }
 
+    private func shouldEnterEnglishModeOnShift(event: NSEvent, userAction: UserAction) -> Bool {
+        guard self.inputLanguage == .japanese else {
+            return false
+        }
+        let modifiers = event.keyEventCore.modifierFlags
+        guard modifiers.contains(.shift),
+              !modifiers.contains(.control),
+              !modifiers.contains(.option),
+              !modifiers.contains(.command) else {
+            return false
+        }
+        guard case .input = userAction else {
+            return false
+        }
+        guard let baseChars = event.charactersIgnoringModifiers, baseChars.count == 1 else {
+            return false
+        }
+        let isAlphabetic = baseChars.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
+        return isAlphabetic
+    }
+
     // swiftlint:disable:next cyclomatic_complexity
     @MainActor override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, let client = sender as? IMKTextInput else {
@@ -229,7 +250,7 @@ class azooKeyMacInputController: IMKInputController, NSMenuItemValidation { // s
             return false
         }
 
-        let userAction = UserAction.getUserAction(eventCore: event.keyEventCore, inputLanguage: inputLanguage)
+        var userAction = UserAction.getUserAction(eventCore: event.keyEventCore, inputLanguage: inputLanguage)
 
         // 英数キー（keyCode 102）の処理
         if event.keyCode == 102 {
@@ -265,6 +286,20 @@ class azooKeyMacInputController: IMKInputController, NSMenuItemValidation { // s
 
         // Check if AI backend is enabled
         let aiBackendEnabled = Config.AIBackendPreference().value != .off
+
+        // Shift入力時は英字モードに入る
+        if shouldEnterEnglishModeOnShift(event: event, userAction: userAction) {
+            let (clientAction, clientActionCallback) = inputState.event(
+                eventCore: event.keyEventCore,
+                userAction: .英数,
+                inputLanguage: self.inputLanguage,
+                liveConversionEnabled: Config.LiveConversion().value,
+                enableDebugWindow: Config.DebugWindow().value,
+                enableSuggestion: aiBackendEnabled
+            )
+            _ = handleClientAction(clientAction, clientActionCallback: clientActionCallback, client: client)
+            userAction = UserAction.getUserAction(eventCore: event.keyEventCore, inputLanguage: inputLanguage)
+        }
 
         // Handle suggest action with selected text check (prevent recursive calls)
         if case .suggest = userAction {
