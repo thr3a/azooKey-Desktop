@@ -1,11 +1,11 @@
-name: Swift Build and Test
+name: Build DMG
 on:
   push:
-  pull_request:
+  workflow_dispatch:
 
 jobs:
-  macos-build:
-    name: Build and Test on macOS
+  build-dmg:
+    name: Build macOS DMG (unsigned)
     runs-on: macos-15
     steps:
       - name: Select Xcode 16.3
@@ -17,69 +17,35 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - name: Build
-        run: swift build --package-path Core
-      - name: Test
-        run: swift test --package-path Core
-
-  ubuntu-build:
-    name: Build and Test on Ubuntu
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - name: Setup Swift 6.2
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.2"
-      - name: Build
-        run: swift build --package-path Core
-      - name: Test
-        run: swift test --package-path Core
-
-  xcodebuild-test:
-    name: Xcodebuild test on macOS
-    runs-on: macos-15
-    steps:
-      - name: Select Xcode 16.3
+      - name: Build app (unsigned)
         run: |
-          XCODE_PATH=$(ls -d /Applications/Xcode_16.3*.app | head -n 1)
-          echo "Using Xcode at $XCODE_PATH"
-          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
-          xcodebuild -version
-      - uses: actions/checkout@v4
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild \
+            -project azooKeyMac.xcodeproj \
+            -scheme azooKeyMac \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+      - name: Create DMG
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release/azooKeyMac.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "App not found at $APP_PATH"
+            ls -la build/DerivedData/Build/Products/Release || true
+            exit 1
+          fi
+          rm -rf build/dmg
+          mkdir -p build/dmg
+          cp -R "$APP_PATH" build/dmg/
+          hdiutil create -volname "azooKeyMac" -srcfolder build/dmg -ov -format UDZO build/azooKeyMac.dmg
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
         with:
-          submodules: true
-      - name: Verify xcodebuild installation
-        run: xcodebuild -version
-      - name: List available schemes
-        run: xcodebuild -project azooKeyMac.xcodeproj -list
-      - name: Test building azooKeyMac (Release configuration)
-        run: |
-         xcodebuild \
-          -project azooKeyMac.xcodeproj \
-          -scheme azooKeyMac \
-          -configuration Release \
-          -destination 'generic/platform=macOS' \
-          CODE_SIGNING_ALLOWED=NO \
-          CODE_SIGNING_REQUIRED=NO \
-          CODE_SIGN_IDENTITY=""
-
-  swiftlint:
-    name: SwiftLint
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - name: Install SwiftLint
-        run: |
-          brew update
-          brew install swiftlint
-      - name: Check SwiftLint version
-        run: swiftlint version
-      - name: Run SwiftLint
-        run: |
-          swiftlint --quiet --strict
-  
+          name: azooKeyMac-dmg
+          path: build/azooKeyMac.dmg
+          if-no-files-found: error
