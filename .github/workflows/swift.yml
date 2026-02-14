@@ -1,11 +1,11 @@
-name: Build DMG
+name: Build PKG
 on:
   push:
   workflow_dispatch:
 
 jobs:
-  build-dmg:
-    name: Build macOS DMG (unsigned)
+  build-pkg:
+    name: Build macOS PKG (unsigned)
     runs-on: macos-15
     steps:
       - name: Select Xcode 16.3
@@ -30,7 +30,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
-      - name: Create DMG
+      - name: Create PKG (unsigned)
         run: |
           set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Release/azooKeyMac.app"
@@ -39,13 +39,28 @@ jobs:
             ls -la build/DerivedData/Build/Products/Release || true
             exit 1
           fi
-          rm -rf build/dmg
-          mkdir -p build/dmg
-          cp -R "$APP_PATH" build/dmg/
-          hdiutil create -volname "azooKeyMac" -srcfolder build/dmg -ov -format UDZO build/azooKeyMac.dmg
-      - name: Upload DMG artifact
+
+          rm -rf build/pkgroot
+          mkdir -p build/pkgroot
+          cp -R "$APP_PATH" build/pkgroot/
+
+          rm -f azooKey-tmp.pkg
+          pkgbuild --root build/pkgroot \
+            --component-plist pkg.plist \
+            --identifier dev.ensan.inputmethod.azooKeyMac \
+            --version 0 \
+            --install-location /Library/Input\ Methods \
+            azooKey-tmp.pkg
+
+          rm -f build/azooKey-unsigned.pkg
+          productbuild --distribution distribution.xml \
+            --package-path . \
+            build/azooKey-unsigned.pkg
+
+          rm -f azooKey-tmp.pkg
+      - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: azooKeyMac-dmg
-          path: build/azooKeyMac.dmg
+          name: azooKeyMac-pkg-unsigned
+          path: build/azooKey-unsigned.pkg
           if-no-files-found: error
