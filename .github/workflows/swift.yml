@@ -16,7 +16,18 @@ jobs:
           xcodebuild -version
       - uses: actions/checkout@v4
         with:
-          submodules: true
+          fetch-depth: 0
+          lfs: true
+          submodules: recursive
+      - name: Init submodules and fetch LFS objects
+        run: |
+          set -euo pipefail
+          git lfs install --local
+          git submodule update --init --recursive
+
+          # Ensure LFS objects are present both in this repo and in submodules.
+          git lfs pull
+          git submodule foreach --recursive 'git lfs install --local && git lfs pull'
       - name: Build app (unsigned)
         run: |
           set -euo pipefail
