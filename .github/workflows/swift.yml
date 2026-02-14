@@ -22,7 +22,9 @@ jobs:
 
       - name: Archive
         run: |
+          set -euo pipefail
           xcodebuild \
+            archive \
             -project azooKeyMac.xcodeproj \
             -scheme azooKeyMac \
             -configuration Release \
@@ -31,11 +33,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+          ls -la build/archive.xcarchive/Products/Applications
 
       - name: Extract .app from archive
         run: |
           mkdir -p build/app
-          cp -r build/archive.xcarchive/Products/Applications/azooKeyMac.app build/app/
+          ditto build/archive.xcarchive/Products/Applications/azooKeyMac.app build/app/azooKeyMac.app
 
       - name: Create DMG
         run: |
@@ -50,8 +53,8 @@ jobs:
           DEVICE=$(hdiutil attach -readwrite -noverify "${TEMP_DMG}" | grep "Apple_HFS" | awk '{print $1}')
           
           # Optional: Set window properties
-          osascript -e "tell application \"Finder\" to set bounds of window \"${APP_NAME}\" to {100, 100, 600, 400}"
-          osascript -e "tell application \"Finder\" to set icon size of icon view options of window \"${APP_NAME}\" to 128"
+          osascript -e "tell application \"Finder\" to set bounds of window \"${APP_NAME}\" to {100, 100, 600, 400}" || true
+          osascript -e "tell application \"Finder\" to set icon size of icon view options of window \"${APP_NAME}\" to 128" || true
           
           # Detach
           hdiutil detach "${DEVICE}"
